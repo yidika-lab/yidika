@@ -90,9 +90,12 @@ typedef HANDLE yk_thread_t;
 typedef unsigned int yk_thread_ret;
 #define YK_THREAD_CALL __stdcall
 #define YK_THREAD_DONE 0
-static int yk_thread_spawn(yk_thread_t* out, yk_thread_ret (YK_THREAD_CALL *fn)(void*), void* arg) {
-    *out = (HANDLE)_beginthreadex(NULL, 0, fn, arg, 0, NULL);
+static int yk_thread_spawn_sized(yk_thread_t* out, yk_thread_ret (YK_THREAD_CALL *fn)(void*), void* arg, size_t stack_bytes) {
+    *out = (HANDLE)_beginthreadex(NULL, (unsigned)stack_bytes, fn, arg, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
     return *out != NULL;
+}
+static int yk_thread_spawn(yk_thread_t* out, yk_thread_ret (YK_THREAD_CALL *fn)(void*), void* arg) {
+    return yk_thread_spawn_sized(out, fn, arg, 0);
 }
 static void yk_thread_join(yk_thread_t t) { WaitForSingleObject(t, INFINITE); CloseHandle(t); }
 static void yk_thread_detach(yk_thread_t t) { CloseHandle(t); }
@@ -116,8 +119,16 @@ typedef pthread_t yk_thread_t;
 typedef void* yk_thread_ret;
 #define YK_THREAD_CALL
 #define YK_THREAD_DONE NULL
+static int yk_thread_spawn_sized(yk_thread_t* out, yk_thread_ret (*fn)(void*), void* arg, size_t stack_bytes) {
+    pthread_attr_t attr;
+    if (pthread_attr_init(&attr) != 0) return 0;
+    if (stack_bytes) pthread_attr_setstacksize(&attr, stack_bytes);
+    int ok = pthread_create(out, &attr, fn, arg) == 0;
+    pthread_attr_destroy(&attr);
+    return ok;
+}
 static int yk_thread_spawn(yk_thread_t* out, yk_thread_ret (*fn)(void*), void* arg) {
-    return pthread_create(out, NULL, fn, arg) == 0;
+    return yk_thread_spawn_sized(out, fn, arg, 0);
 }
 static void yk_thread_join(yk_thread_t t) { pthread_join(t, NULL); }
 static void yk_thread_detach(yk_thread_t t) { pthread_detach(t); }
@@ -607,6 +618,7 @@ static int yk_stdout_is_terminal(void) {
 }
 
 #define YK_STDOUT_FLUSH_MS 50
+#define YK_FLUSHER_STACK (64 * 1024)
 
 static yk_thread_ret YK_THREAD_CALL yk_stdout_flusher(void* arg) {
     (void)arg;
@@ -621,7 +633,7 @@ static void* volatile yk_stdout_flusher_pending = NULL;
 
 static void yk_start_stdout_flusher(void) {
     yk_thread_t flusher;
-    if (yk_thread_spawn(&flusher, yk_stdout_flusher, NULL)) {
+    if (yk_thread_spawn_sized(&flusher, yk_stdout_flusher, NULL, YK_FLUSHER_STACK)) {
         yk_thread_detach(flusher);
     } else {
         fflush(stdout);

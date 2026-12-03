@@ -100,8 +100,9 @@ fn cached_runtime_object(compiler: &Path, runtime_c: &str) -> Result<PathBuf> {
     if obj.is_file() {
         return Ok(obj);
     }
-    let src = dir.join(format!("yk_rt-{}.c", std::process::id()));
-    let tmp = dir.join(format!("yk_rt-{}.o.tmp", std::process::id()));
+    let build = unique_build_name();
+    let src = dir.join(format!("yk_rt-{}.c", build));
+    let tmp = dir.join(format!("yk_rt-{}.o.tmp", build));
     write_file(&src, runtime_c)?;
     let mut cmd = Command::new(compiler);
     cmd.args(RUNTIME_FLAGS).arg(native_cpu_flag()).arg("-c").arg(&src).arg("-o").arg(&tmp);
@@ -110,6 +111,11 @@ fn cached_runtime_object(compiler: &Path, runtime_c: &str) -> Result<PathBuf> {
     built?;
     std::fs::rename(&tmp, &obj).map_err(|e| fail(ErrorKind::Io, format!("cannot store {}: {}", obj.display(), e)))?;
     Ok(obj)
+}
+
+fn unique_build_name() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
 }
 
 fn runtime_key(compiler: &Path, runtime_c: &str) -> u64 {
@@ -139,6 +145,24 @@ fn fail(kind: ErrorKind, msg: String) -> error::YkError {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn threads_that_build_the_same_runtime_at_once_all_get_it() {
+        let Ok(compiler) = find_compiler() else {
+            eprintln!("SKIP: no C compiler");
+            return;
+        };
+        let source = format!("int yk_cache_race_{} = 1;\n", std::process::id());
+        let builds: Vec<_> = (0..4).map(|_| {
+            let (compiler, source) = (compiler.clone(), source.clone());
+            std::thread::spawn(move || cached_runtime_object(&compiler, &source))
+        }).collect();
+        let objects: Vec<PathBuf> = builds.into_iter().map(|b| b.join().unwrap().expect("runtime object")).collect();
+        assert!(objects.iter().all(|o| o.is_file() && *o == objects[0]));
+        let _ = std::fs::remove_file(&objects[0]);
+    }
+
 
     #[test]
     fn sanitizers_are_parsed_from_a_comma_separated_list() {
@@ -151,8 +175,6 @@ mod tests {
         assert!(sanitizer_flags_for(None).is_empty());
         assert!(sanitizer_flags_for(Some("thread;rm -rf /")).is_empty());
     }
-
-    use super::*;
 
     #[test]
     #[cfg(not(target_os = "macos"))]
