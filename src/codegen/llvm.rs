@@ -5914,6 +5914,22 @@ mod tests {
     use crate::syntax::ast;
 
     #[test]
+    #[cfg(target_os = "linux")]
+    fn the_runtime_compiles_as_cpp_like_msvc_builds_it() {
+        if std::process::Command::new("g++").arg("--version").output().is_err() {
+            eprintln!("SKIP: g++ is not installed");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("yk_rt_cpp_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("yk_rt.cpp");
+        std::fs::write(&source, runtime_c_source()).unwrap();
+        let out = std::process::Command::new("g++").args(["-x", "c++", "-std=c++17", "-fsyntax-only", "-w"]).arg(&source).output().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    #[test]
     fn a_top_level_variable_only_main_uses_stays_in_a_register() {
         ast::reset_ids();
         let module = Parser::parse("fn twice(n: int) -> int { return n * 2; }\ntotal = 0;\ni = 0;\nwhile (i < 10) { total = total + twice(i); i = i + 1; }\nprint(total);").unwrap();

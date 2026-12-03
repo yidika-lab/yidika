@@ -49,9 +49,16 @@ def run_once(launcher, exe, output_path):
         return ns / 1e9, rss_kb, f.read()
 
 
-def best_of(launcher, exe, runs, output_path):
-    samples = [run_once(launcher, exe, output_path) for _ in range(runs)]
+def summarize(samples):
     return min(s[0] for s in samples), max(s[1] for s in samples), {s[2] for s in samples}
+
+
+def interleaved(run, first, second, runs):
+    samples = {first: [], second: []}
+    for _ in range(runs):
+        for exe in (first, second):
+            samples[exe].append(run(exe))
+    return summarize(samples[first]), summarize(samples[second])
 
 
 def over_limit(yidika, c, limit, floor=0.0):
@@ -105,8 +112,7 @@ def main():
         build_c(os.path.join(work, name + ".c"), c_exe)
         yk_exe = build_yidika(args.yidi, os.path.join(work, name + ".yk"))
         pin_to_one_core()
-        yk = best_of(launcher, yk_exe, args.runs, output_path)
-        c = best_of(launcher, c_exe, args.runs, output_path)
+        yk, c = interleaved(lambda exe: run_once(launcher, exe, output_path), yk_exe, c_exe, args.runs)
         rows.append((name, yk, c))
         failures.extend(check(name, yk, c))
     shutil.rmtree(work, ignore_errors=True)

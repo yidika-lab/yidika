@@ -29,5 +29,23 @@ class Check(unittest.TestCase):
         self.assertEqual(failures, ["x: output differs from C"])
 
 
+class Interleaved(unittest.TestCase):
+    def test_runs_alternate_between_the_two_programs(self):
+        order = []
+
+        def run(exe):
+            order.append(exe)
+            return (1.0, 10, b"x")
+
+        gate.interleaved(run, "yk", "c", 3)
+        self.assertEqual(order, ["yk", "c", "yk", "c", "yk", "c"])
+
+    def test_keeps_the_fastest_time_and_the_largest_memory(self):
+        samples = {"yk": iter([(0.3, 100, b"a"), (0.2, 120, b"a")]), "c": iter([(0.5, 90, b"a"), (0.4, 80, b"a")])}
+        yk, c = gate.interleaved(lambda exe: next(samples[exe]), "yk", "c", 2)
+        self.assertEqual(yk, (0.2, 120, {b"a"}))
+        self.assertEqual(c, (0.4, 90, {b"a"}))
+
+
 if __name__ == "__main__":
     unittest.main()
