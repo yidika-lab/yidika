@@ -248,8 +248,6 @@ static char* yk_get_handler_buf(int min_size) {
 #define YK_CAS_PTR(dest, comp, exch) __sync_val_compare_and_swap((void*volatile*)(dest), (void*)(comp), (void*)(exch))
 #endif
 
-static void yk_stdout_used(void);
-
 typedef struct yk_vmem_slot { struct yk_vmem_slot* volatile next; } yk_vmem_slot;
 
 typedef struct {
@@ -359,6 +357,8 @@ typedef struct { char* data; int64_t len; int64_t cap; } yk_string;
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+static void yk_stdout_used(void);
 
 static yk_string* yk_string_header(void) {
     return (yk_string*)calloc(1, sizeof(yk_string));
